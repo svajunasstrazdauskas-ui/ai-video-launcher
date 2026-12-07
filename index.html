@@ -124,7 +124,7 @@ const WORKFLOW = 'deploy.yml';
 
 let ghToken = '', appUrl = '';
 try {
-  ghToken = localStorage.getItem('gh_token') || '';
+  ghToken = (localStorage.getItem('gh_token') || '').replace(/[^\x20-\x7E]/g, '');
   appUrl = localStorage.getItem('app_url') || 'https://wk1000--ai-video-web.us-east.modal.run';
 } catch(e) {}
 
@@ -136,7 +136,7 @@ const log = msg => {
 };
 
 function saveSetup() {
-  ghToken = $('ghToken').value.trim();
+  ghToken = $('ghToken').value.trim().replace(/[^\x20-\x7E]/g, '');
   appUrl = $('appUrl').value.trim().replace(/\/+$/, '');
   try {
     localStorage.setItem('gh_token', ghToken);
