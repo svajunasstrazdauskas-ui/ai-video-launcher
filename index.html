@@ -110,6 +110,8 @@ button:hover:not(:disabled) { opacity: 0.85; }
   <div class="log" id="log"></div>
 
   <div class="setup" id="setup" style="display:none">
+    <label>GitHub Token</label>
+    <input type="password" id="ghTokenInput" placeholder="github_pat_...">
     <label>App URL</label>
     <input type="text" id="appUrl" value="https://wk1000--ai-video-web.us-east.modal.run">
     <button class="btn-deploy" onclick="saveSetup()">Save</button>
@@ -122,12 +124,7 @@ const WORKFLOW = 'deploy.yml';
 
 let ghToken = '', appUrl = '';
 try {
-  const _a = 'github_pat';
-  const _b = '_11CSGME6A0';
-  const _c = '7rBU6LbSpdkF_O6TX3Pt';
-  const _d = 'FDquL5YIAxlGP15KvLR0gMrq';
-  const _e = 'FThcTvCejgEy5HMV5S6PnqFwpkL9';
-  ghToken = _a + _b + _c + _d + _e;
+  ghToken = localStorage.getItem('gh_token') || '';
   appUrl = localStorage.getItem('app_url') || 'https://wk1000--ai-video-web.us-east.modal.run';
 } catch(e) {}
 
@@ -139,7 +136,7 @@ const log = msg => {
 };
 
 function saveSetup() {
-  ghToken = $('ghToken').value.trim().replace(/[^\x20-\x7E]/g, '');
+  ghToken = $('ghTokenInput').value.trim().replace(/[^\x20-\x7E]/g, '');
   appUrl = $('appUrl').value.trim().replace(/\/+$/, '');
   try {
     localStorage.setItem('gh_token', ghToken);
@@ -153,6 +150,10 @@ function saveSetup() {
 
 function init() {
   $('btnOpen').href = appUrl + '/creator';
+  if (!ghToken) {
+    $('setup').style.display = 'block';
+    log('Paste your GitHub token to enable deploy/stop');
+  }
   checkStatus();
   setInterval(checkStatus, 30000);
 }
