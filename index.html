@@ -237,17 +237,29 @@ async function deploy() {
 
 async function stop() {
   $('btnStop').disabled = true;
+  $('btnDeploy').disabled = true;
   log('Stopping...');
-  // Try direct shutdown first
+  let directOk = false;
   try {
-    await fetch(appUrl + '/shutdown', { method: 'POST', signal: AbortSignal.timeout(10000) });
-    log('Shutdown signal sent');
-  } catch(e) {
-    log('Direct shutdown failed, using Actions...');
+    const r = await fetch(appUrl + '/shutdown', { method: 'POST', signal: AbortSignal.timeout(10000) });
+    if (r.ok) { log('Shutdown signal sent'); directOk = true; }
+  } catch(e) {}
+  if (!directOk) {
+    log('Direct shutdown failed, using GitHub Actions...');
+    await triggerWorkflow('stop');
   }
-  await triggerWorkflow('stop');
-  setTimeout(checkStatus, 5000);
-  $('btnStop').disabled = false;
+  log('Waiting for server to go offline...');
+  let tries = 0;
+  const poll = setInterval(async () => {
+    tries++;
+    await checkStatus();
+    if (!serverOnline || tries > 12) {
+      clearInterval(poll);
+      $('btnDeploy').disabled = false;
+      if (!serverOnline) log('Server is offline.');
+      else log('Still running. Try again or check Modal dashboard.');
+    }
+  }, 5000);
 }
 
 init();
