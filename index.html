@@ -313,48 +313,20 @@ async function refreshCredits(acctId) {
   log(acctId + ': Checking credits...');
   const ok = await triggerWorkflow('credits', acctId);
   if (!ok) { el.textContent = 'error'; return; }
-  // Poll workflow runs for result
-  setTimeout(() => pollCreditsResult(acctId), 15000);
-}
-
-async function pollCreditsResult(acctId) {
-  const el = $('credits-' + acctId);
-  try {
-    const r = await fetch(
-      'https://api.github.com/repos/' + REPO + '/actions/runs?per_page=5',
-      { headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' } }
-    );
-    const data = await r.json();
-    const run = data.workflow_runs.find(w => w.status === 'completed' && w.conclusion === 'success');
-    if (!run) {
-      // Not done yet, retry
-      setTimeout(() => pollCreditsResult(acctId), 10000);
-      return;
-    }
-    // Get logs
-    const logsR = await fetch(
-      'https://api.github.com/repos/' + REPO + '/actions/runs/' + run.id + '/logs',
-      { headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' } }
-    );
-    if (logsR.status === 200) {
-      // Logs come as zip, hard to parse in browser. Use jobs API instead.
-      const jobsR = await fetch(
-        'https://api.github.com/repos/' + REPO + '/actions/runs/' + run.id + '/jobs',
-        { headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' } }
+  log(acctId + ': Workflow triggered, waiting ~30s for result...');
+  let attempts = 0;
+  const before = Date.now();
+  const poll = async () => {
+    attempts++;
+    if (attempts > 12) { el.textContent = 'timeout'; log(acctId + ': Credits check timed out'); return; }
+    try {
+      const r = await fetch(
+        'https://raw.githubusercontent.com/' + REPO + '/main/credits/' + acctId + '.json?t=' + Date.now()
       );
-      const jobsData = await jobsR.json();
-      const job = jobsData.jobs[0];
-      if (job) {
-        // Get job logs
-        const stepLogs = await fetch(
-          'https://api.github.com/repos/' + REPO + '/actions/jobs/' + job.id + '/logs',
-          { headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' },
-            redirect: 'follow' }
-        );
-        const logText = await stepLogs.text();
-        const match = logText.match(/CREDITS_JSON:(\{.*\})/);
-        if (match) {
-          const info = JSON.parse(match[1]);
+      if (r.ok) {
+        const info = await r.json();
+        const checked = new Date(info.checked).getTime();
+        if (checked > before - 60000) {
           if (info.error) {
             el.textContent = 'error';
             log(acctId + ': ' + info.error);
@@ -365,13 +337,10 @@ async function pollCreditsResult(acctId) {
           return;
         }
       }
-    }
-    el.textContent = 'check logs';
-    log(acctId + ': Could not parse credits from workflow logs');
-  } catch(e) {
-    el.textContent = 'error';
-    log(acctId + ': ' + e.message);
-  }
+    } catch(e) {}
+    setTimeout(poll, 10000);
+  };
+  setTimeout(poll, 20000);
 }
 
 async function refreshAllCredits() {
