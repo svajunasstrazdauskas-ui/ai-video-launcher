@@ -321,10 +321,12 @@ async function refreshCredits(acctId) {
     if (attempts > 12) { el.textContent = 'timeout'; log(acctId + ': Credits check timed out'); return; }
     try {
       const r = await fetch(
-        'https://raw.githubusercontent.com/' + REPO + '/main/credits/' + acctId + '.json?t=' + Date.now()
+        'https://api.github.com/repos/' + REPO + '/contents/credits/' + acctId + '.json',
+        { headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' } }
       );
       if (r.ok) {
-        const info = await r.json();
+        const fileData = await r.json();
+        const info = JSON.parse(atob(fileData.content));
         const checked = new Date(info.checked).getTime();
         if (checked > before - 60000) {
           if (info.error) {
