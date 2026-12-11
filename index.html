@@ -333,8 +333,10 @@ async function refreshCredits(acctId) {
             el.textContent = 'error';
             log(acctId + ': ' + info.error);
           } else {
-            el.textContent = '$' + info.metered.toFixed(2) + ' used';
-            log(acctId + ': $' + info.metered.toFixed(2) + ' used this period');
+            const remaining = info.remaining !== undefined ? info.remaining : Math.max(0, 30 - info.metered);
+            el.textContent = '$' + remaining.toFixed(2) + ' left';
+            el.style.color = remaining <= 5 ? 'var(--danger)' : remaining <= 15 ? 'var(--warn)' : 'var(--accent)';
+            log(acctId + ': $' + remaining.toFixed(2) + ' left ($' + info.metered.toFixed(2) + ' used)');
           }
           return;
         }
