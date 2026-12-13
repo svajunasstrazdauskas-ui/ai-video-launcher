@@ -109,6 +109,32 @@ button:hover:not(:disabled) { opacity: 0.85; }
   border-radius: 6px; color: var(--text); font-family: var(--font); font-size: 0.8rem;
 }
 .setup button { width: 100%; padding: 10px; }
+.btn-report { background: var(--bg); color: var(--accent); border: 1px solid var(--border) !important; }
+.dash-wrap {
+  max-width: 1000px; margin: 0 auto 20px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 14px; padding: 20px; display: none;
+}
+.dash-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dash-head h2 { font-size: 1.2rem; font-weight: 600; }
+.dash-close { flex: 0 0 auto; width: 32px; padding: 6px 0; background: var(--bg); color: var(--text2); border: 1px solid var(--border); border-radius: 8px; }
+.dash-meta { color: var(--text2); font-size: 0.72rem; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.tile { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .v { font-size: 1.35rem; font-weight: 600; }
+.tile .k { font-size: 0.68rem; color: var(--text2); margin-top: 2px; text-transform: uppercase; letter-spacing: 0.03em; }
+.dash h3 { font-size: 0.8rem; font-weight: 600; margin: 16px 0 8px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.04em; }
+.bar-row { display: grid; grid-template-columns: 130px 1fr 70px; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 0.78rem; }
+.bar-row .lbl { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-track { background: var(--bg); border-radius: 5px; height: 16px; overflow: hidden; }
+.bar-fill { background: var(--accent); height: 100%; border-radius: 5px; }
+.bar-row .val { text-align: right; color: var(--text2); font-variant-numeric: tabular-nums; }
+.htable { width: 100%; border-collapse: collapse; font-size: 0.74rem; }
+.htable th, .htable td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.htable th { color: var(--text2); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+.htable td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.htable .appchip { color: var(--text2); }
+.hscroll { max-height: 340px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.dash-note { color: var(--text2); font-size: 0.72rem; margin-top: 10px; }
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
@@ -125,6 +151,15 @@ button:hover:not(:disabled) { opacity: 0.85; }
   <button onclick="checkAllStatus()">Check All Status</button>
   <button onclick="syncAllAccounts()" title="Pull every generation and chat onto every account">Gather All to Every Account</button>
   <button onclick="document.getElementById('setup').style.display='block'">Settings</button>
+</div>
+
+<div class="dash-wrap" id="dash">
+  <div class="dash-head">
+    <h2 id="dash-title">Spend</h2>
+    <button class="dash-close" onclick="$('dash').style.display='none'">✕</button>
+  </div>
+  <div class="dash-meta" id="dash-meta"></div>
+  <div class="dash" id="dash-body"></div>
 </div>
 
 <div class="grid" id="grid"></div>
@@ -191,6 +226,7 @@ function buildCards() {
         <button class="btn-deploy" id="deploy-${acct.id}" onclick="deployAcct('${acct.id}')">Deploy</button>
         <button class="btn-stop" id="stop-${acct.id}" onclick="stopAcct('${acct.id}')">Stop</button>
         <button class="btn-credits" onclick="refreshCredits('${acct.id}')">$</button>
+        <button class="btn-report" onclick="openReport('${acct.id}')" title="Detailed spend dashboard">📊</button>
       </div>
       <a class="btn-open" href="${acct.url}/creator" target="_blank">Open Video Studio</a>
       <div class="timer" id="timer-${acct.id}"></div>
@@ -367,6 +403,99 @@ async function refreshAllCredits() {
     // Stagger to avoid rate limits
     await new Promise(r => setTimeout(r, 2000));
   }
+}
+
+const fmt  = n => '$' + (Math.round((n||0)*100)/100).toFixed(2);
+const fmt4 = n => '$' + (Math.round((n||0)*10000)/10000).toFixed(4);
+
+async function fetchReportJson(acctId) {
+  try {
+    const r = await fetch(
+      'https://api.github.com/repos/' + REPO + '/contents/reports/' + acctId + '.json?ref=main&cb=' + Date.now(),
+      { headers: ghToken ? { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' } : {} }
+    );
+    if (r.ok) { const f = await r.json(); return JSON.parse(decodeURIComponent(escape(atob(f.content)))); }
+  } catch(e) {}
+  return null;
+}
+
+function tile(v, k) { return '<div class="tile"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>'; }
+function barRow(lbl, val, max) {
+  const pct = Math.max(0, Math.min(100, (Math.abs(val) / max) * 100));
+  return '<div class="bar-row"><span class="lbl" title="' + lbl + '">' + lbl +
+    '</span><span class="bar-track"><span class="bar-fill" style="width:' + pct + '%"></span></span>' +
+    '<span class="val">' + fmt4(val) + '</span></div>';
+}
+
+function renderReport(acct, info, fresh) {
+  if (info.error) { $('dash-meta').textContent = 'Error: ' + info.error; return; }
+  const checked = new Date(info.checked);
+  $('dash-meta').textContent = (fresh ? 'Live — ' : 'Last report — ') + checked.toLocaleString() +
+    ' · cycle ' + (info.period_start || '').slice(0, 10) + ' → ' + (info.period_end || '').slice(0, 10);
+  const spent = info.credits_used != null ? info.credits_used : info.metered;
+  let h = '<div class="tiles">';
+  h += tile(fmt(info.remaining) + ' left', 'credit remaining');
+  h += tile(fmt(spent), 'spent this cycle');
+  h += tile(fmt(info.metered), 'metered total');
+  const res = info.by_resource || {};
+  if (res['Network Egress'] != null) h += tile(fmt4(res['Network Egress']), 'network egress');
+  h += '</div>';
+
+  const apps = info.by_app || [];
+  if (apps.length) {
+    const max = Math.max.apply(null, apps.map(a => a.cost).concat(0.0001));
+    h += '<h3>Spend by app (this cycle)</h3>';
+    apps.forEach(a => { h += barRow(a.app, a.cost, max); });
+  }
+  const rkeys = Object.keys(res);
+  if (rkeys.length) {
+    const max = Math.max.apply(null, rkeys.map(k => Math.abs(res[k])).concat(0.0001));
+    h += '<h3>Spend by resource (this cycle)</h3>';
+    rkeys.forEach(k => { h += barRow(k, res[k], max); });
+  }
+  const hourly = (info.hourly || []).slice().reverse();
+  if (hourly.length) {
+    h += '<h3>By hour (last 72h, newest first)</h3>';
+    h += '<div class="hscroll"><table class="htable"><thead><tr><th>Hour (UTC)</th><th class="num">Cost</th><th>Apps</th></tr></thead><tbody>';
+    hourly.forEach(e => {
+      const appsStr = Object.entries(e.apps || {}).map(kv => kv[0] + ' ' + fmt4(kv[1])).join('  ·  ');
+      h += '<tr><td>' + e.t.replace('T', ' ') + '</td><td class="num">' + fmt4(e.cost) + '</td><td class="appchip">' + (appsStr || '-') + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    h += '<div class="dash-note">Modal bills at hourly resolution (no per-minute). Times are UTC.</div>';
+  } else {
+    h += '<div class="dash-note">No metered activity in the last 72h. Times are UTC.</div>';
+  }
+  $('dash-body').innerHTML = h;
+}
+
+async function openReport(acctId) {
+  const acct = getAcct(acctId);
+  $('dash').style.display = 'block';
+  $('dash-title').textContent = 'Spend — ' + acct.name;
+  $('dash-body').innerHTML = '';
+  $('dash-meta').textContent = 'Loading latest report...';
+  $('dash').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const cached = await fetchReportJson(acctId);
+  if (cached) renderReport(acct, cached, false);
+  log(acctId + ': building spend report...');
+  const before = Date.now();
+  const ok = await triggerWorkflow('report', acctId);
+  if (!ok) { if (!cached) $('dash-meta').textContent = 'Set your GitHub token (Settings) to build a report.'; return; }
+  $('dash-meta').textContent = (cached ? 'Showing last report. ' : '') + 'Building fresh report (~40s)...';
+  let tries = 0;
+  const poll = async () => {
+    tries++;
+    if (tries > 15) { if (!cached) $('dash-meta').textContent = 'Report timed out — check GitHub Actions.'; return; }
+    const info = await fetchReportJson(acctId);
+    if (info && new Date(info.checked).getTime() > before - 60000) {
+      renderReport(acct, info, true);
+      log(acctId + ': spend report updated');
+      return;
+    }
+    setTimeout(poll, 10000);
+  };
+  setTimeout(poll, 20000);
 }
 
 function init() {
