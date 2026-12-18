@@ -217,8 +217,8 @@ function buildCards() {
       <div class="acct-name">${acct.name}</div>
       <div class="acct-url">${acct.url}</div>
       <div class="status-row">
-        <div class="dot checking" id="dot-${acct.id}"></div>
-        <span id="status-${acct.id}" style="font-size:0.85rem">Checking...</span>
+        <div class="dot" id="dot-${acct.id}"></div>
+        <span id="status-${acct.id}" style="font-size:0.85rem">Not checked</span>
       </div>
       <div class="credits-row">
         <span>Credits:</span>
@@ -506,8 +506,8 @@ function init() {
     $('setup').style.display = 'block';
     log('Paste your GitHub token to enable deploy/stop');
   }
-  checkAllStatus();
-  setInterval(checkAllStatus, 60000);
+  // No auto-check on load or on a timer: use the "Check All Status" button when you want it.
+  log('Ready. Press "Check All Status" to check accounts.');
 }
 
 init();
