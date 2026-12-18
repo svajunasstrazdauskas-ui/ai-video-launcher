@@ -186,8 +186,30 @@ const ACCOUNTS = [
   { id: 'WATAAKA',         name: 'wataaka',          url: 'https://wataaka--ai-video-web.us-east.modal.run' },
   { id: 'KAKUTIS',         name: 'kakutis',          url: 'https://kakutis--ai-video-web.us-east.modal.run' },
   { id: 'YEES',            name: 'yees',             url: 'https://yees--ai-video-web.us-east.modal.run' },
-  { id: 'NADEESHAAA',      name: 'nadeeshaaa',       url: 'https://nadeeshaaa--auto-15f532b548.us-east.modal.run', kind: 'h3', open: '/', alive: '/' },
+  // h3-swap studio: its URL has no password, so the secret part is read from the
+  // private repo with your GitHub token and never written into this public page.
+  { id: 'NADEESHAAA',      name: 'nadeeshaaa',       url: '', kind: 'h3', open: '/', alive: '/' },
 ];
+
+let studioSuffix = '';
+async function acctUrl(acct) {
+  if (acct.kind !== 'h3') return acct.url;
+  if (!studioSuffix) {
+    if (!ghToken) { $('setup').style.display = 'block'; throw new Error('Set GitHub token first'); }
+    const r = await fetch('https://api.github.com/repos/' + REPO + '/contents/h3-swap/studio.json',
+      { headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.raw+json' }, cache: 'no-store' });
+    if (!r.ok) throw new Error('Could not read studio link (' + r.status + ')');
+    studioSuffix = (await r.json()).suffix;
+  }
+  return 'https://' + acct.name + '--auto-' + studioSuffix + '.us-east.modal.run';
+}
+
+async function openStudio(acctId) {
+  const acct = getAcct(acctId);
+  const w = window.open('about:blank', '_blank');
+  try { w.location = (await acctUrl(acct)) + acct.open; }
+  catch(e) { if (w) w.close(); log(acctId + ': ' + e.message); }
+}
 
 let ghToken = '';
 try { ghToken = localStorage.getItem('gh_token') || ''; } catch(e) {}
@@ -211,13 +233,12 @@ function buildCards() {
   grid.innerHTML = '';
   ACCOUNTS.forEach(acct => {
     const h3 = acct.kind === 'h3';
-    const hide = h3 ? ' style="display:none"' : '';
     const card = document.createElement('div');
     card.className = 'acct-card';
     card.id = 'card-' + acct.id;
     card.innerHTML = `
       <div class="acct-name">${acct.name}</div>
-      <div class="acct-url">${acct.url}</div>
+      <div class="acct-url">${h3 ? 'h3-swap video studio (private link)' : acct.url}</div>
       <div class="status-row">
         <div class="dot" id="dot-${acct.id}"></div>
         <span id="status-${acct.id}" style="font-size:0.85rem">Not checked</span>
@@ -227,13 +248,13 @@ function buildCards() {
         <span class="amount" id="credits-${acct.id}">-</span>
       </div>
       <div class="btns">
-        <button class="btn-deploy" id="deploy-${acct.id}" onclick="deployAcct('${acct.id}')"${hide}>Deploy</button>
-        <button class="btn-stop" id="stop-${acct.id}" onclick="stopAcct('${acct.id}')"${hide}>Stop</button>
+        <button class="btn-deploy" id="deploy-${acct.id}" onclick="deployAcct('${acct.id}')">Deploy</button>
+        <button class="btn-stop" id="stop-${acct.id}" onclick="stopAcct('${acct.id}')">Stop</button>
         <button class="btn-credits" onclick="refreshCredits('${acct.id}')">$</button>
         <button class="btn-report" onclick="openReport('${acct.id}')" title="Detailed spend dashboard">📊</button>
       </div>
-      <a class="btn-open" href="${acct.url}${acct.open || '/creator'}" target="_blank">${h3 ? 'Open H3 Studio' : 'Open Video Studio'}</a>
-      ${h3 ? '<div class="timer">Always deployed. Sleeps by itself when idle.</div>' : ''}
+      ${h3 ? `<a class="btn-open" href="#" onclick="openStudio('${acct.id}');return false">Open Video Studio</a>`
+           : `<a class="btn-open" href="${acct.url}/creator" target="_blank">Open Video Studio</a>`}
       <div class="timer" id="timer-${acct.id}"></div>
     `;
     grid.appendChild(card);
@@ -250,7 +271,7 @@ async function checkStatus(acctId) {
   dot.className = 'dot checking';
   txt.textContent = 'Checking...';
   try {
-    const r = await fetch(acct.url + (acct.alive || '/alive'), { signal: AbortSignal.timeout(8000) });
+    const r = await fetch((await acctUrl(acct)) + (acct.alive || '/alive'), { signal: AbortSignal.timeout(8000) });
     if (r.ok) {
       dot.className = 'dot on';
       txt.textContent = 'Online';
@@ -275,7 +296,7 @@ async function checkAllStatus() {
   log('Status check done');
 }
 
-async function triggerWorkflow(action, acctId) {
+async function triggerWorkflow(action, acctId, extra) {
   if (!ghToken) {
     $('setup').style.display = 'block';
     log('Set GitHub token first');
@@ -287,7 +308,7 @@ async function triggerWorkflow(action, acctId) {
       {
         method: 'POST',
         headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' },
-        body: JSON.stringify({ ref: 'main', inputs: { action: action, account: acctId } })
+        body: JSON.stringify({ ref: 'main', inputs: Object.assign({ action: action, account: acctId }, extra || {}) })
       }
     );
     if (r.status === 204) { log(acctId + ': ' + action + ' triggered'); return true; }
@@ -310,7 +331,49 @@ async function syncAllAccounts() {
   log('Sync triggered on all accounts. Each pulls what it is missing from the others (a few minutes).');
 }
 
+// Waits for the newest workflow run started after `since` to finish. Returns its conclusion.
+async function waitForRun(since, acctId) {
+  const H = { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' };
+  for (let i = 0; i < 120; i++) {               // up to ~20 min
+    await new Promise(r => setTimeout(r, 10000));
+    try {
+      const r = await fetch('https://api.github.com/repos/' + REPO + '/actions/workflows/' + WORKFLOW +
+        '/runs?event=workflow_dispatch&per_page=5', { headers: H, cache: 'no-store' });
+      const runs = ((await r.json()).workflow_runs || []).filter(x => Date.parse(x.created_at) >= since - 5000);
+      if (!runs.length) continue;
+      const run = runs[runs.length - 1];        // oldest new run = ours
+      if (run.status === 'completed') return run.conclusion;
+      if (i % 3 === 0) log(acctId + ': building studio... (' + run.status + ')');
+    } catch(e) {}
+  }
+  return 'timeout';
+}
+
+async function deployStudio(acctId) {
+  const acct = getAcct(acctId), btn = $('deploy-' + acctId);
+  if (!ghToken) { $('setup').style.display = 'block'; log('Set GitHub token first'); return; }
+  const w = window.open('about:blank', '_blank');  // open now so the browser allows it
+  if (w) w.document.write('<body style="background:#111;color:#ccc;font:16px sans-serif;padding:40px">Deploying the video studio... this tab opens it when ready (1-6 min).</body>');
+  btn.disabled = true;
+  const since = Date.now();
+  if (!(await triggerWorkflow('deploy', acctId, { app: 'h3-swap' }))) { btn.disabled = false; if (w) w.close(); return; }
+  log(acctId + ': Studio deploy started. Will open when done.');
+  const result = await waitForRun(since, acctId);
+  btn.disabled = false;
+  if (result !== 'success') {
+    log(acctId + ': Deploy ' + result + '. Check GitHub Actions.');
+    if (w) w.document.body.textContent = 'Deploy ' + result + '. Check GitHub Actions.';
+    return;
+  }
+  studioSuffix = '';                               // re-read in case the link changed
+  const url = (await acctUrl(acct)) + acct.open;
+  log(acctId + ': Studio deployed. Opening.');
+  if (w) w.location = url; else window.open(url, '_blank');
+  checkStatus(acctId);
+}
+
 async function deployAcct(acctId) {
+  if (getAcct(acctId).kind === 'h3') return deployStudio(acctId);
   const btn = $('deploy-' + acctId);
   btn.disabled = true;
   log(acctId + ': Deploying...');
@@ -335,6 +398,11 @@ async function deployAcct(acctId) {
 
 async function stopAcct(acctId) {
   const acct = getAcct(acctId);
+  if (acct.kind === 'h3') {   // stops running GPUs/containers; the studio stays deployed
+    log(acctId + ': Stopping studio containers (GPU off, studio stays deployed)...');
+    if (await triggerWorkflow('stop', acctId, { app: 'h3-swap' })) log(acctId + ': Stop sent. Takes ~30s.');
+    return;
+  }
   $('stop-' + acctId).disabled = true;
   $('deploy-' + acctId).disabled = true;
   log(acctId + ': Stopping...');
