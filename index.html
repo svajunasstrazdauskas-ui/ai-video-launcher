@@ -186,7 +186,7 @@ const ACCOUNTS = [
   { id: 'WATAAKA',         name: 'wataaka',          url: 'https://wataaka--ai-video-web.us-east.modal.run' },
   { id: 'KAKUTIS',         name: 'kakutis',          url: 'https://kakutis--ai-video-web.us-east.modal.run' },
   { id: 'YEES',            name: 'yees',             url: 'https://yees--ai-video-web.us-east.modal.run' },
-  { id: 'NADEESHAAA',      name: 'nadeeshaaa',       url: 'https://nadeeshaaa--ai-video-web.us-east.modal.run' },
+  { id: 'NADEESHAAA',      name: 'nadeeshaaa',       url: 'https://nadeeshaaa--auto-15f532b548.us-east.modal.run', kind: 'h3', open: '/', alive: '/' },
 ];
 
 let ghToken = '';
@@ -210,6 +210,8 @@ function buildCards() {
   const grid = $('grid');
   grid.innerHTML = '';
   ACCOUNTS.forEach(acct => {
+    const h3 = acct.kind === 'h3';
+    const hide = h3 ? ' style="display:none"' : '';
     const card = document.createElement('div');
     card.className = 'acct-card';
     card.id = 'card-' + acct.id;
@@ -225,12 +227,13 @@ function buildCards() {
         <span class="amount" id="credits-${acct.id}">-</span>
       </div>
       <div class="btns">
-        <button class="btn-deploy" id="deploy-${acct.id}" onclick="deployAcct('${acct.id}')">Deploy</button>
-        <button class="btn-stop" id="stop-${acct.id}" onclick="stopAcct('${acct.id}')">Stop</button>
+        <button class="btn-deploy" id="deploy-${acct.id}" onclick="deployAcct('${acct.id}')"${hide}>Deploy</button>
+        <button class="btn-stop" id="stop-${acct.id}" onclick="stopAcct('${acct.id}')"${hide}>Stop</button>
         <button class="btn-credits" onclick="refreshCredits('${acct.id}')">$</button>
         <button class="btn-report" onclick="openReport('${acct.id}')" title="Detailed spend dashboard">📊</button>
       </div>
-      <a class="btn-open" href="${acct.url}/creator" target="_blank">Open Video Studio</a>
+      <a class="btn-open" href="${acct.url}${acct.open || '/creator'}" target="_blank">${h3 ? 'Open H3 Studio' : 'Open Video Studio'}</a>
+      ${h3 ? '<div class="timer">Always deployed. Sleeps by itself when idle.</div>' : ''}
       <div class="timer" id="timer-${acct.id}"></div>
     `;
     grid.appendChild(card);
@@ -247,7 +250,7 @@ async function checkStatus(acctId) {
   dot.className = 'dot checking';
   txt.textContent = 'Checking...';
   try {
-    const r = await fetch(acct.url + '/alive', { signal: AbortSignal.timeout(8000) });
+    const r = await fetch(acct.url + (acct.alive || '/alive'), { signal: AbortSignal.timeout(8000) });
     if (r.ok) {
       dot.className = 'dot on';
       txt.textContent = 'Online';
