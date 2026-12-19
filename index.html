@@ -390,6 +390,13 @@ async function hashcatUrl() {
 async function deployHashcat(acctId) {
   const btn = $('deploy-' + acctId);
   if (!ghToken) { $('setup').style.display = 'block'; log('Set GitHub token first'); return; }
+  // Already deployed? Just open the control page (start/stop the GPU from there).
+  try {
+    const url = await hashcatUrl();
+    log(acctId + ': Opening hashcat page.');
+    window.open(url, '_blank');
+    return;
+  } catch(e) { log(acctId + ': not deployed yet (' + e.message + '). Deploying...'); }
   const w = window.open('about:blank', '_blank');  // open now so the browser allows it
   if (w) w.document.write('<body style="background:#111;color:#ccc;font:16px sans-serif;padding:40px">Deploying hashcat on RTX PRO 6000... this tab opens the control page when ready (2-8 min, longer on first build).</body>');
   btn.disabled = true;
