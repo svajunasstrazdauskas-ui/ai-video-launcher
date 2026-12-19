@@ -376,18 +376,49 @@ async function deployStudio(acctId) {
   checkStatus(acctId);
 }
 
+// Reads the live hashcat page URL that the deploy workflow commits to hashcat/url.json.
+async function hashcatUrl() {
+  if (!ghToken) { $('setup').style.display = 'block'; throw new Error('Set GitHub token first'); }
+  const r = await fetch('https://api.github.com/repos/' + REPO + '/contents/hashcat/url.json',
+    { headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.raw+json' }, cache: 'no-store' });
+  if (!r.ok) throw new Error('No hashcat URL yet (' + r.status + ')');
+  const u = (await r.json()).url;
+  if (!u) throw new Error('hashcat URL is empty');
+  return u;
+}
+
+async function deployHashcat(acctId) {
+  const btn = $('deploy-' + acctId);
+  if (!ghToken) { $('setup').style.display = 'block'; log('Set GitHub token first'); return; }
+  const w = window.open('about:blank', '_blank');  // open now so the browser allows it
+  if (w) w.document.write('<body style="background:#111;color:#ccc;font:16px sans-serif;padding:40px">Deploying hashcat on RTX PRO 6000... this tab opens the control page when ready (2-8 min, longer on first build).</body>');
+  btn.disabled = true;
+  const since = Date.now();
+  if (!(await triggerWorkflow('deploy', acctId, { app: 'hashcat' }))) { btn.disabled = false; if (w) w.close(); return; }
+  log(acctId + ': hashcat deploy started. Will open when done.');
+  const result = await waitForRun(since, acctId);
+  btn.disabled = false;
+  if (result !== 'success') {
+    log(acctId + ': Deploy ' + result + '. Check GitHub Actions.');
+    if (w) w.document.body.textContent = 'Deploy ' + result + '. Check GitHub Actions.';
+    return;
+  }
+  try {
+    const url = await hashcatUrl();
+    log(acctId + ': hashcat deployed. Opening ' + url);
+    if (w) w.location = url; else window.open(url, '_blank');
+  } catch(e) {
+    log(acctId + ': ' + e.message);
+    if (w) w.document.body.textContent = e.message + ' — check GitHub Actions log for the URL.';
+  }
+}
+
 async function deployAcct(acctId) {
   const acct = getAcct(acctId);
   if (acct.kind === 'h3') return deployStudio(acctId);
+  if (acct.kind === 'hashcat') return deployHashcat(acctId);
   const btn = $('deploy-' + acctId);
   btn.disabled = true;
-  if (acct.kind === 'hashcat') {
-    log(acctId + ': Deploying hashcat...');
-    if (await triggerWorkflow('deploy', acctId, { app: 'hashcat' }))
-      log(acctId + ': hashcat deploy started. Check GitHub Actions.');
-    btn.disabled = false;
-    return;
-  }
   log(acctId + ': Deploying...');
   const ok = await triggerWorkflow('deploy', acctId);
   if (ok) {
@@ -413,6 +444,11 @@ async function stopAcct(acctId) {
   if (acct.kind === 'h3') {   // stops running GPUs/containers; the studio stays deployed
     log(acctId + ': Stopping studio containers (GPU off, studio stays deployed)...');
     if (await triggerWorkflow('stop', acctId, { app: 'h3-swap' })) log(acctId + ': Stop sent. Takes ~30s.');
+    return;
+  }
+  if (acct.kind === 'hashcat') {   // stops the whole hashcat app (web + any running crack)
+    log(acctId + ': Stopping hashcat app...');
+    if (await triggerWorkflow('stop', acctId, { app: 'hashcat' })) log(acctId + ': Stop sent. Takes ~30s.');
     return;
   }
   $('stop-' + acctId).disabled = true;
