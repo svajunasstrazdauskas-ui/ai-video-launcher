@@ -324,7 +324,7 @@ async function triggerWorkflow(action, acctId, extra) {
 async function syncAllAccounts() {
   if (!ghToken) { $('setup').style.display = 'block'; log('Set GitHub token first'); return; }
   log('Gathering all generations + chats onto every account...');
-  for (const acct of ACCOUNTS) {
+  for (const acct of ACCOUNTS.filter(a => a.kind !== 'h3')) {   // studio accounts have no ai-video
     await triggerWorkflow('sync', acct.id);
     await new Promise(r => setTimeout(r, 1500));
   }
