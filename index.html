@@ -189,6 +189,8 @@ const ACCOUNTS = [
   // h3-swap studio: its URL has no password, so the secret part is read from the
   // private repo with your GitHub token and never written into this public page.
   { id: 'NADEESHAAA',      name: 'nadeeshaaa',       url: '', kind: 'h3', open: '/', alive: '/' },
+  // hashcat deploy: runs the hashcat app on this Modal account (not a video studio)
+  { id: 'RUWANA',          name: 'ruwana',           url: 'https://ruwana--ai-video-web.us-east.modal.run', kind: 'hashcat' },
 ];
 
 let studioSuffix = '';
@@ -233,6 +235,7 @@ function buildCards() {
   grid.innerHTML = '';
   ACCOUNTS.forEach(acct => {
     const h3 = acct.kind === 'h3';
+    const isHash = acct.kind === 'hashcat';
     const card = document.createElement('div');
     card.className = 'acct-card';
     card.id = 'card-' + acct.id;
@@ -248,12 +251,13 @@ function buildCards() {
         <span class="amount" id="credits-${acct.id}">-</span>
       </div>
       <div class="btns">
-        <button class="btn-deploy" id="deploy-${acct.id}" onclick="deployAcct('${acct.id}')">Deploy</button>
+        <button class="btn-deploy" id="deploy-${acct.id}" onclick="deployAcct('${acct.id}')">${isHash ? 'Deploy hashcat' : 'Deploy'}</button>
         <button class="btn-stop" id="stop-${acct.id}" onclick="stopAcct('${acct.id}')">Stop</button>
         <button class="btn-credits" onclick="refreshCredits('${acct.id}')">$</button>
         <button class="btn-report" onclick="openReport('${acct.id}')" title="Detailed spend dashboard">📊</button>
       </div>
-      ${h3 ? `<a class="btn-open" href="#" onclick="openStudio('${acct.id}');return false">Open Video Studio</a>`
+      ${isHash ? ''
+           : h3 ? `<a class="btn-open" href="#" onclick="openStudio('${acct.id}');return false">Open Video Studio</a>`
            : `<a class="btn-open" href="${acct.url}/creator" target="_blank">Open Video Studio</a>`}
       <div class="timer" id="timer-${acct.id}"></div>
     `;
@@ -324,7 +328,7 @@ async function triggerWorkflow(action, acctId, extra) {
 async function syncAllAccounts() {
   if (!ghToken) { $('setup').style.display = 'block'; log('Set GitHub token first'); return; }
   log('Gathering all generations + chats onto every account...');
-  for (const acct of ACCOUNTS.filter(a => a.kind !== 'h3')) {   // studio accounts have no ai-video
+  for (const acct of ACCOUNTS.filter(a => a.kind !== 'h3' && a.kind !== 'hashcat')) {   // studio/hashcat accounts have no ai-video
     await triggerWorkflow('sync', acct.id);
     await new Promise(r => setTimeout(r, 1500));
   }
@@ -373,9 +377,17 @@ async function deployStudio(acctId) {
 }
 
 async function deployAcct(acctId) {
-  if (getAcct(acctId).kind === 'h3') return deployStudio(acctId);
+  const acct = getAcct(acctId);
+  if (acct.kind === 'h3') return deployStudio(acctId);
   const btn = $('deploy-' + acctId);
   btn.disabled = true;
+  if (acct.kind === 'hashcat') {
+    log(acctId + ': Deploying hashcat...');
+    if (await triggerWorkflow('deploy', acctId, { app: 'hashcat' }))
+      log(acctId + ': hashcat deploy started. Check GitHub Actions.');
+    btn.disabled = false;
+    return;
+  }
   log(acctId + ': Deploying...');
   const ok = await triggerWorkflow('deploy', acctId);
   if (ok) {
