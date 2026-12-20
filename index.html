@@ -190,6 +190,8 @@ const ACCOUNTS = [
   // private repo with your GitHub token and never written into this public page.
   { id: 'NADEESHAAA',      name: 'nadeeshaaa',       url: '', kind: 'h3', open: '/', alive: '/' },
   { id: 'RUWANA',          name: 'ruwana',           url: '', kind: 'h3', open: '/', alive: '/' },
+  // same ruwana account, hashcat deploy kept alongside its video studio
+  { id: 'RUWANA_HASH',     name: 'ruwana (hashcat)', account: 'RUWANA', url: 'https://ruwana--ai-video-web.us-east.modal.run', kind: 'hashcat' },
 ];
 
 let studioSuffix = '';
@@ -311,7 +313,7 @@ async function triggerWorkflow(action, acctId, extra) {
       {
         method: 'POST',
         headers: { 'Authorization': 'token ' + ghToken, 'Accept': 'application/vnd.github.v3+json' },
-        body: JSON.stringify({ ref: 'main', inputs: Object.assign({ action: action, account: acctId }, extra || {}) })
+        body: JSON.stringify({ ref: 'main', inputs: Object.assign({ action: action, account: ((getAcct(acctId) || {}).account || acctId) }, extra || {}) })
       }
     );
     if (r.status === 204) { log(acctId + ': ' + action + ' triggered'); return true; }
